@@ -7,7 +7,22 @@
 <meta name="description" content="Gridea Android 内置 6 款精心设计的主题，覆盖杂志、复古、瀑布流、双栏、终端、水墨等风格，适配手机、平板、电脑三端。">
 <meta name="theme-color" content="#9C8FDA">
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="css/style.css?v=20260803">
+<style>
+/* Critical CSS - 内联首屏样式，避免 FOUC（Flash of Unstyled Content） */
+:root{--lavender:#9C8FDA;--lavender-deep:#7B6CC9;--ink:#1C1B29;--ink-soft:#4A4860;--ink-mute:#807D96;--line:#ECEAF3;--bg:#FFFFFF;--bg-subtle:#FAF9FD;--nav-h:68px;--font-sans:'STZhongsong','华文中宋','Songti SC','STSong','SimSun','Noto Serif CJK SC','Noto Serif SC','Source Han Serif SC','Noto Serif SC Web',serif;--grad-lavender:linear-gradient(135deg,#9C8FDA 0%,#B7A8F0 100%)}
+[data-theme="dark"]{--ink:#ECEAF4;--ink-soft:#B4B0C9;--bg:#14131F;--bg-subtle:#191826}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--font-sans);color:var(--ink);background:var(--bg);line-height:1.7;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;overflow-x:hidden}
+.navbar{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+[data-theme="dark"] .navbar{background:rgba(20,19,31,.78)}
+.navbar-inner{display:flex;align-items:center;justify-content:space-between;height:var(--nav-h);max-width:1120px;margin:0 auto;padding:0 28px}
+.navbar-brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:800;color:var(--ink)}
+.navbar-brand img{width:36px;height:36px;border-radius:9px}
+.container{max-width:1120px;margin:0 auto;padding:0 28px}
+img{max-width:100%;display:block}
+</style>
+<link rel="stylesheet" href="css/style.css?v=20260803b">
 </head>
 <body class="page-transition">
 
