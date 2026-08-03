@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" class="no-js">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -21,8 +21,14 @@ body{font-family:var(--font-sans);color:var(--ink);background:var(--bg);line-hei
 .navbar-brand img{width:36px;height:36px;border-radius:9px}
 .container{max-width:1120px;margin:0 auto;padding:0 28px}
 img{max-width:100%;display:block}
+/* FOUC 防护：外部 CSS 加载完成前隐藏 body，避免无样式闪烁 */
+body{opacity:0;transition:opacity .25s ease-out}
+body.css-ready{opacity:1}
+.no-js body{opacity:1;transition:none}
 </style>
-<link rel="stylesheet" href="../css/style.css?v=20260803d">
+<link rel="preload" href="../css/style.css?v=20260803e" as="style" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="../css/style.css?v=20260803e"></noscript>
+<script>document.documentElement.classList.remove('no-js');</script>
 </head>
 <body>
 
@@ -260,18 +266,27 @@ img{max-width:100%;display:block}
 <p><code>theme.json</code> 是主题与应用之间的通信契约。它声明主题支持哪些可配置项，应用据此在设置界面生成对应的配置控件，并将用户填写的值回传给模板渲染。</p>
 <h4>customConfig 数组</h4>
 <p>主题的所有可配置项都放在 <code>customConfig</code> 数组中，每一项定义一个配置控件。</p>
-<h4>9 种控件类型</h4>
+<h4>12 种控件类型</h4>
 <ul>
-<li><strong>color</strong>：颜色选择器，弹出取色面板选择颜色，适用于主题色、背景色等。</li>
+<li><strong>input</strong>：单行文本输入，适用于标题、副标题、自定义文案等。</li>
+<li><strong>textarea</strong>：多行文本输入，适用于长文本、自定义说明等。</li>
 <li><strong>switch</strong>：开关，适用于布尔型选项，如是否显示某个模块。</li>
-<li><strong>select</strong>：下拉单选，从预设选项中选择一个值。</li>
-<li><strong>radio</strong>：单选按钮组，与 select 类似但以圆点形式展示选项。</li>
-<li><strong>slider</strong>：滑块，适用于数值范围调节，如列数、字号缩放。</li>
-<li><strong>number</strong>：数字输入框，适用于精确数值输入。</li>
-<li><strong>textarea</strong>：多行文本输入，适用于副标题、自定义文案等较长内容。</li>
-<li><strong>code</strong>：多行代码输入，适用于自定义 CSS / JS 注入。</li>
-<li><strong>multiselect</strong>：多选，以 FilterChip 形式从预设选项中选择多个值，如启用的社交图标。</li>
+<li><strong>color</strong>：颜色选择器，弹出取色面板选择颜色，适用于主题色、背景色等。</li>
+<li><strong>select</strong> / <strong>radio</strong>：下拉单选 / 单选按钮组，配合 <code>options</code> 选项列表。</li>
+<li><strong>multiselect</strong>：多选标签，以 FilterChip 形式从预设选项中选择多个值，值以逗号分隔字符串存储。</li>
+<li><strong>number</strong>：数字输入框，配合 <code>min</code> / <code>max</code> 约束范围。</li>
+<li><strong>slider</strong>：滑块，适用于数值范围调节，如列数、字号缩放，配合 <code>min</code> / <code>max</code> / <code>step</code>。</li>
+<li><strong>code</strong>：代码编辑器，适用于自定义 CSS / JS 注入，可指定 <code>language</code> 语法高亮。</li>
+<li><strong>image</strong>：图片 URL 输入，适用于头像、封面图等。</li>
+<li><strong>compound</strong>：复合控件，由多个原子控件组合而成，详见下方「动态适配」。</li>
 </ul>
+<h4>动态适配：compound 复合控件与 fallback 智能降级</h4>
+<p>为了支持外部主题开发者自定义新控件，而无需 APP 发版更新，本系统提供两种动态适配机制：</p>
+<ul>
+<li><strong>fallback 智能降级</strong>：当主题声明了一个 APP 未内置的自定义 <code>type</code>（如 <code>gradient</code>、<code>icon-picker</code>）时，可通过 <code>fallback</code> 字段指定降级渲染的原子类型。APP 遇到未知类型时优先使用 <code>fallback</code> 指定的类型渲染；未指定或不受支持时统一降级为 <code>textarea</code>，保证配置值始终可读写。</li>
+<li><strong>compound 复合控件</strong>：通过 <code>compound</code> 类型可将多个原子控件组合成一个复合控件，适用于需要多个关联字段的场景（如渐变色起始/结束色）。子项通过 <code>items</code> 数组声明（支持递归嵌套），<code>layout</code> 指定布局方向（<code>row</code> 水平 / <code>column</code> 垂直）。复合控件的值以 JSON 对象字符串存储于父 <code>name</code> 下，如 <code>{"start":"#ffffff","end":"#000000"}</code>，可在 <code>custom.js</code> 中 <code>JSON.parse()</code> 解析后使用。</li>
+</ul>
+<p>完整的字段说明、示例与 <code>custom.js</code> 解析方法请下载 <strong>主题开发完整指南</strong>。</p>
 <blockquote>
 <p><strong>说明：</strong>未识别的 type（如 <code>input</code>、<code>image</code>）会自动回退为单行文本输入框。</p>
 </blockquote>
@@ -624,7 +639,7 @@ img{max-width:100%;display:block}
 
 <h3 id="faq">常见问题</h3>
 
-<h4>打开应用后白屏怎么办？</h4>
+<h4>点击预览后白屏怎么办？</h4>
 <p>白屏通常与 WebView 加载失败或主题渲染异常有关。可尝试：清除应用缓存后重启；切换为默认主题后重新预览；若仍无效，开启「调试模式 → WebView 远程调试」用 Chrome DevTools 查看控制台报错定位问题。</p>
 
 <h4>GitHub Pages 部署后页面空白？</h4>
@@ -660,10 +675,10 @@ img{max-width:100%;display:block}
 <div class="footer-inner">
 <div class="footer-brand">
 <a class="navbar-brand" href="../index.html"><img src="../assets/icons/app-icon.png" alt="Gridea Android" class="nav-brand-icon"> Gridea Android</a>
-<p>把静态博客装进口袋。一款专为 Android 设计的静态博客写作客户端。</p>
+<p>把静态博客装进口袋。一款适配 Android 平台的静态博客写作客户端。</p>
 </div>
 <div class="footer-col">
-<h4>产品</h4>
+<h4>导航</h4>
 <ul>
 <li><a href="../index.html">首页</a></li>
 <li><a href="../themes.html">主题</a></li>
@@ -679,7 +694,7 @@ img{max-width:100%;display:block}
 </ul>
 </div>
 <div class="footer-col">
-<h4>社区</h4>
+<h4>项目</h4>
 <ul>
 <li><a href="https://github.com/QingYu327/GrideaAndroid">GitHub</a></li>
 <li><a href="https://github.com/QingYu327/GrideaAndroid/issues">问题反馈</a></li>

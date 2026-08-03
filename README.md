@@ -1,83 +1,124 @@
+# Gridea Android 官网
 
+> Gridea Android 项目的官方网站源码，包含首页、主题画廊、文档三大页面。
 
-# Grideaweb
+纯静态站点，无构建步骤，HTML + CSS + 原生 JavaScript，可直接部署到 Vercel、EdgeOne、Netlify、GitHub Pages 等静态托管平台。
 
-Gridea 官方网站，一个优雅的静态博客客户端展示页面。
+---
 
-## 介绍
-
-Grideaweb 是 [Gridea](https://gridea.dev/) 的官方门户网站，展示 Gridea 客户端的特色功能、可选主题模板以及详细的使用文档。网站采用现代化设计，支持亮色/深色主题切换，提供流畅的视觉体验和交互效果。
-
-## 功能特点
-
-- **响应式设计**：完美适配桌面端和移动端设备
-- **双主题模式**：支持亮色和深色主题一键切换
-- **主题展示**：提供多种精美主题模板预览，包括 Magazine、Terminal、Ink、Retro、Masonry、Sidebar、Pastel 等
-- **功能展示**：通过动画效果展示 Gridea 的核心功能特性
-- **文档中心**：提供完整的使用文档、部署指南、常见问题解答
-- **流畅动画**：页面过渡、悬停效果、浮动形状等增强用户体验
-
-## 项目结构
+## 目录结构
 
 ```
-grideaweb/
-├── index.html          # 首页
-├── themes.html         # 主题展示页
+website/
+├── index.html              # 首页（产品介绍、核心功能、主题预览、下载入口）
+├── themes.html             # 主题画廊（6 款内置主题展示与下载）
+├── vercel.json             # Vercel 部署配置（Clean URLs + 路由重写）
+├── README.md               # 本文件
 ├── css/
-│   └── style.css       # 样式文件
+│   └── style.css           # 全局样式（设计令牌、组件、响应式、暗色模式）
 ├── js/
-│   └── main.js         # 交互脚本
-├── assets/
-│   ├── icons/          # 图标资源
-│   └── images/         # 主题预览图片
-└── docs/               # 文档页面
-    ├── index.html      # 文档首页
-    ├── articles.html   # 文章管理
-    ├── backup.html     # 备份恢复
-    ├── deploy.html     # 部署指南
-    ├── faq.html        # 常见问题
-    ├── logs.html       # 更新日志
-    ├── preview.html    # 预览功能
-    └── themes.html     # 主题使用
+│   └── main.js             # 全局脚本（主题切换、滚动渐入、文档目录、scrollspy）
+├── assets/                 # 静态资源
+│   ├── icon.png            # 站点图标
+│   ├── icons/
+│   │   └── app-icon.png    # App 图标（导航栏使用）
+│   └── THEME_DEVELOPMENT_GUIDE.md  # 主题开发完整指南（可下载）
+├── docs/
+│   └── index.html          # 文档页面（快速开始、写作、预览、主题、部署、设置、FAQ）
+└── Download/               # 下载资源目录（主题包、APK）
+    ├── app-release.apk     # Android 安装包
+    ├── magazine.zip        # Magazine 主题包
+    ├── retro.zip           # Retro 主题包
+    ├── masonry.zip         # Masonry 主题包
+    ├── sidebar.zip         # Sidebar 主题包
+    ├── terminal.zip        # Terminal 主题包
+    └── ink.zip             # Ink 主题包
 ```
+
+---
+
+## 页面说明
+
+### 首页（index.html）
+- Hero 区域：产品标语 + 编辑器模拟界面
+- 核心功能：6 张功能卡片（写作、预览、主题、部署、隐私、体验）
+- 精选主题：6 款内置主题预览
+- 页脚：产品 / 文档 / 社区三栏导航
+
+### 主题画廊（themes.html）
+- 6 款主题卡片展示（预览图 + 标题 + 描述 + 标签）
+- 每张卡片右下角提供下载按钮，点击可下载对应主题包
+- 主题包下载源为 GitHub Release，由 GitHub CDN 加速
+
+### 文档（docs/index.html）
+- 左侧目录抽屉（手机端可滑出，支持独立滚动 + scrollspy 动态定位）
+- 右侧内容区，涵盖：快速开始、写作、预览、主题、部署、设置、FAQ
+- 含主题开发指南下载入口
+
+---
+
+## 设计规范
+
+- **主色调**：淡紫 `#9C8FDA`（渐变 `#9C8FDA → #B7A8F0`）
+- **字体**：华文中宋（STZhongsong），手机端回退到思源宋体（Noto Serif SC，jsDelivr CDN 加载）
+- **圆角**：10px / 16px / 22px 三级
+- **响应式断点**：手机 ≤768px / 平板 769-1024px / 电脑 >1024px
+- **暗色模式**：通过 `data-theme="dark"` 属性切换，支持手动切换 + 跟随系统
+
+---
+
+## 本地预览
+
+无需安装任何依赖，用任意静态服务器即可运行：
+
+```bash
+# Python
+python -m http.server 8000
+
+# Node.js (需安装 http-server)
+npx http-server -p 8000
+```
+
+然后浏览器访问 `http://localhost:8000`。
+
+---
+
+## 部署
+
+### Vercel
+1. 将 `website/` 目录上传到 GitHub 仓库
+2. 在 Vercel 导入该仓库，Root Directory 设为 `website`
+3. `vercel.json` 已配置好 Clean URLs 和路由重写，无需额外设置
+
+### 腾讯云 EdgeOne
+1. 将 `website/` 目录推送到 Gitee/GitHub 仓库
+2. 在 EdgeOne 静态托管中接入该仓库
+3. 按提示绑定域名
+
+### GitHub Pages
+1. 将 `website/` 内容推送到仓库的 `gh-pages` 分支或 `docs/` 目录
+2. 在仓库 Settings → Pages 中开启
+
+---
 
 ## 技术栈
 
-- **HTML5** - 语义化标记语言
-- **CSS3** - 现代化样式，包括 CSS 变量、动画、过渡效果
-- **JavaScript** - 原生 JS 实现主题切换、滚动效果等交互
+- HTML5（语义化标签）
+- CSS3（自定义属性、Flexbox、Grid、`clamp()` 响应式排版）
+- 原生 JavaScript（无框架、无构建工具）
+- Critical CSS 内联（避免 FOUC）
+- jsDelivr CDN（思源宋体加载）
 
-## 使用说明
+---
 
-### 本地预览
+## 相关文档
 
-1. 克隆仓库到本地
-2. 直接在浏览器中打开 `index.html` 文件即可预览
+- [Gridea Android 主仓库](https://github.com/QingYu327/GrideaAndroid)
+- [主题开发指南](./assets/THEME_DEVELOPMENT_GUIDE.md)
+- [Release 下载](https://github.com/QingYu327/GrideaAndroid/releases)
 
-### 部署
+---
 
-本项目为纯静态网站，可直接部署到任何静态托管服务：
+## 许可证
 
-- Gitee Pages / GitHub Pages
-- Vercel / Netlify
-- Nginx / Apache 服务器
-
-## 贡献
-
-欢迎为本项目贡献力量：
-
-1. Fork 本仓库
-2. 创建新分支 (`git checkout -b feat/xxx`)
-3. 提交更改 (`git commit -m 'feat: xxx'`)
-4. 推送到分支 (`git push origin feat/xxx`)
-5. 创建 Pull Request
-
-## 许可
-
-本项目采用 MIT 许可证开源。
-
-## 相关链接
-
-- [Gridea 官网](https://gridea.dev/)
-- [Gridea GitHub](https://github.com/getgridea/gridea)
-- [Gridea 主题商店](https://gridea.dev/themes)
+本官网源码随主项目采用 GPL-3.0 许可证。
