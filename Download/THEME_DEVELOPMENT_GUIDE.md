@@ -22,6 +22,17 @@
 12. [测试清单](#12-测试清单)
 13. [打包与发布](#13-打包与发布)
 14. [AI 助手开发指引](#14-ai-助手开发指引)
+15. [C1 自定义过滤器](#15-c1-自定义过滤器)
+16. [C2 空壳变量状态](#16-c2-空壳变量状态)
+17. [C3 类型化配置值](#17-c3-类型化配置值)
+18. [C5 自定义页面机制](#18-c5-自定义页面机制)
+19. [C6 partials 与宏](#19-c6-partials-与宏)
+20. [C7 CSS 模板化](#20-c7-css-模板化)
+21. [C8 array 配置类型](#21-c8-array-配置类型)
+22. [C9 数据扩展](#22-c9-数据扩展)
+23. [R5 JS 引号包裹规范](#23-r5-js-引号包裹规范)
+
+> **第 15-23 章为 C1-C9/R5 新能力章节**，对第 5 节早期描述中已变更的部分（如 `themeVarsStyle` 不再为空、`themePackConfig` 保留类型化值、过滤器数量从 2 个扩展到 9 个）做了权威更新。如有冲突，以第 15-23 章为准。
 
 ---
 
@@ -2311,6 +2322,1160 @@ Compress-Archive -Path * -DestinationPath ../my-theme.zip
 
 ---
 
+## 15. C1 自定义过滤器
+
+> **本章权威更新第 5.3 节**：第 5.3 节仅列出 2 个过滤器（`https_upgrade`、`striptags`），实际引擎注册了 **9 个**自定义过滤器。完整列表以本章为准。
+
+`PebbleTemplateEngine` 通过 `ThemeToolsExtension` 注册了以下 9 个自定义过滤器，可在 `.peb` 模板和 CSS 模板（C7）中使用。
+
+### 15.1 过滤器完整列表
+
+| 过滤器 | 用途 | 参数 | 返回类型 | 示例 |
+|--------|------|------|----------|------|
+| `https_upgrade` | 将 `http://` URL 升级为 `https://`，其他原样返回 | 无 | string | `{{ site.siteAvatar \| https_upgrade }}` |
+| `striptags` | 去除字符串中的 HTML 标签 | 无 | string | `{{ site.siteDescription \| striptags }}` |
+| `date_format` | 按指定格式格式化日期 | `format`（可选，默认 `yyyy-MM-dd`） | string | `{{ post.date \| date_format("yyyy年MM月dd日") }}` |
+| `json_encode` | 将对象转为 JSON 字符串 | 无 | string | `{{ themePackConfig \| json_encode \| raw }}` |
+| `url_encode` | URL 百分号编码（UTF-8） | 无 | string | `{{ tag.name \| url_encode }}` |
+| `slugify` | 生成 URL 友好的 slug（小写、空格转连字符，保留中文） | 无 | string | `{{ post.title \| slugify }}` |
+| `truncate` | 截断字符串到指定长度 | `length`（默认 100）、`ellipsis`（默认 `...`） | string | `{{ post.description \| truncate(100) }}` |
+| `random_choice` | 从列表中随机选择一个元素 | 无 | 任意 | `{{ posts \| random_choice }}` |
+| `contains` | 判断集合/字符串是否包含元素 | `item` | Boolean | `{% if post.tags \| contains("技术") %}...{% endif %}` |
+
+### 15.2 各过滤器详细说明
+
+#### https_upgrade
+
+将 `http://` 开头的 URL 升级为 `https://`，其他情况原样返回。常用于站点头像、favicon、友链头像等可能来自旧 HTTP 源的 URL。
+
+```pebble
+<img src="{{ site.siteAvatar | https_upgrade }}" alt="avatar">
+<a href="{{ link.url | https_upgrade }}" target="_blank">{{ link.name }}</a>
+```
+
+#### striptags
+
+用正则 `<[^>]*>` 去除所有 HTML 标签。Pebble 4.x 移除了内置 `striptags`，Gridea 重新实现。常用于 SEO description、meta 标签属性。
+
+```pebble
+<meta name="description" content="{{ site.siteDescription | striptags }}">
+```
+
+#### date_format
+
+格式化日期。支持两种输入：
+- **ISO 字符串**（如 `"2024-01-15T10:30:00"`、`"2024-01-15"`、`"2024/01/15"`）→ 按指定格式输出
+- **毫秒时间戳**（Long/Number）→ 按指定格式输出
+
+未提供 `format` 参数时默认 `yyyy-MM-dd`。
+
+```pebble
+{{ post.date | date_format("yyyy年MM月dd日") }}
+{{ post.date | date_format("MM/dd") }}
+```
+
+#### json_encode
+
+将对象序列化为 JSON 字符串，递归处理 Map、List、Number、Boolean、String。常用于把配置或数据传递给 JS：
+
+```pebble
+<script>
+var themeConfig = {{ themePackConfig | json_encode | raw }};
+console.log(themeConfig.accent_color);
+</script>
+```
+
+> 注意：输出含 `"` 的 JSON 必须用 `| raw` 避免 HTML 转义破坏 JSON。
+
+#### url_encode
+
+对字符串做 URL 百分号编码（UTF-8）。用于生成安全的 URL 参数或路径段。
+
+```pebble
+<a href="search?q={{ tag.name | url_encode }}">{{ tag.name }}</a>
+```
+
+#### slugify
+
+生成 URL 友好的 slug：转小写、空格转连字符、移除特殊字符（保留字母数字、中文、空格、连字符）、合并连续连字符、去除首尾连字符。
+
+```pebble
+{# "Hello World!" → "hello-world" #}
+{# "我的博客" → "我的博客"（中文保留） #}
+<a href="/{{ post.title | slugify }}/">{{ post.title }}</a>
+```
+
+#### truncate
+
+截断字符串到指定长度，可自定义省略号。
+
+```pebble
+{{ post.description | truncate(100) }}
+{{ post.description | truncate(100, "…") }}
+```
+
+#### random_choice
+
+从 List/Array 中随机选一个元素。空列表返回 null。
+
+```pebble
+{# 随机展示一篇文章作为"推荐阅读" #}
+{% set featured = posts | random_choice %}
+{% if featured is not null %}
+<a href="{{ featured.link }}">推荐：{{ featured.title }}</a>
+{% endif %}
+```
+
+#### contains
+
+判断集合/字符串是否包含某元素，返回 Boolean。可用于 `{% if %}` 条件。
+
+```pebble
+{% if post.tags | contains("技术") %}
+<span class="badge">技术文章</span>
+{% endif %}
+
+{% if post.title | contains("教程") %}
+<span class="tutorial-tag">教程</span>
+{% endif %}
+```
+
+### 15.3 内置过滤器补充
+
+Pebble 4.x 自带的过滤器同样可用：`default`、`slice`、`length`、`upper`、`lower`、`trim`、`raw`、`abs`、`ceil`、`floor`、`round` 等。
+
+```pebble
+{{ themePackConfig.columns | default("2") }}
+{{ posts | slice(0, 5) }}      {# 取前 5 篇 #}
+{{ posts | length }}            {# 文章数 #}
+{{ post.title | upper }}        {# 全大写 #}
+```
+
+---
+
+## 16. C2 空壳变量状态
+
+> **本章权威更新第 5.4 节**：第 5.4 节中 `themeVarsStyle` 和 `extraScripts` 标注为"当前为空字符串"，`ogTags`、`jsonLd` 标注为"当前为空"——**这些已全部实现真实注入**。以本章为准。
+
+`buildBaseContext()` 会在上下文中预注入若干"空壳变量"。早期文档把它们标注为占位空字符串，C2 已为它们补齐真实内容。
+
+### 16.1 themeVarsStyle — CSS 变量字符串
+
+根据 `themePackConfig` 中以 `_color` 结尾的配置项自动生成 CSS 自定义属性，注入到 `<style>` 标签供主题使用。
+
+**映射表（themePackConfig key → CSS 变量名）：**
+
+| 配置键 | CSS 变量 |
+|--------|----------|
+| `primary_color` | `--primary` |
+| `accent_color` | `--accent` |
+| `bg_color` | `--bg` |
+| `text_color` | `--text` |
+| `link_color` | `--link` |
+| `header_color` | `--header-bg` |
+| `footer_color` | `--footer-bg` |
+| `card_color` | `--card-bg` |
+| `border_color` | `--border` |
+| `font_family` | `--font-family` |
+| `border_radius` | `--radius` |
+
+**颜色值校验**：仅允许 `#hex`、`rgb()`、`rgba()`、`hsl()`、命名颜色，非法值回退为 `#000`。
+**圆角值校验**：仅允许数字+单位（`px`/`rem`/`em`/`%`）。
+
+**模板用法：**
+
+```pebble
+<head>
+{% if themeVarsStyle %}{{ themeVarsStyle | raw }}{% endif %}
+</head>
+```
+
+**输出示例：**
+
+```html
+<style>:root{--primary:#c0392b;--accent:#8e44ad;--bg:#fafaf7;}</style>
+```
+
+> CSS 中即可用 `var(--primary)` 引用，用户改配置后 CSS 变量自动更新，无需占位符替换。
+
+### 16.2 extraScripts — 统计代码四件套
+
+根据 `themePackConfig` 中的 `ga`/`baidu`/`tencent`/`view` 配置自动生成统计脚本 HTML，注入到页面底部。
+
+| 配置键 | 类型 | 说明 |
+|--------|------|------|
+| `ga` | input | Google Analytics 追踪 ID（如 `G-XXXXXXXX`） |
+| `baidu` | input | 百度统计 Token |
+| `tencent` | input | 腾讯分析 ID |
+| `view` | switch | 不蒜子访客统计开关 |
+
+**模板用法：**
+
+```pebble
+<body>
+...
+{{ extraScripts | raw }}
+</body>
+```
+
+只需在 `base.peb` 输出 `{{ extraScripts | raw }}`，统计代码会按用户配置自动注入；用户未配置时输出空字符串。
+
+### 16.3 ogTags — Open Graph 元数据
+
+仅在**文章详情页**生成（其他页面为空字符串）。包含 `og:title`、`og:description`、`og:type`、`og:url`、`og:image`、`og:site_name`。
+
+```pebble
+<head>
+{% if ogTags %}{{ ogTags | raw }}{% endif %}
+</head>
+```
+
+### 16.4 jsonLd — JSON-LD 结构化数据
+
+仅在**文章详情页**生成（其他页面为空字符串）。生成 `<script type="application/ld+json">` 标签，包含 `BlogPosting` 结构化数据（标题、描述、发布日期、作者、出版方等），有助于 SEO。
+
+```pebble
+<head>
+{% if jsonLd %}{{ jsonLd | raw }}{% endif %}
+</head>
+```
+
+### 16.5 inlineMainCss — 内联主 CSS
+
+`processThemeCss()` 生成的 `styles/main.css` 文本内容，注入到模板上下文。可在 `base.peb` 中用 `<style>` 内联注入，消除 WebView 预览的 FOUC（无样式闪烁）。
+
+```pebble
+{% if inlineMainCss %}
+<style>{{ inlineMainCss | raw }}</style>
+{% else %}
+<link rel="stylesheet" href="styles/main.css">
+{% endif %}
+```
+
+> 同时仍会写入 `styles/main.css` 文件供 HTTP 部署使用。
+
+---
+
+## 17. C3 类型化配置值
+
+> **本章权威更新第 4.7 节和第 5.5 节限制 2**：早期文档说 `themePackConfig` 是 `Map<String, String>`（全部转字符串）、switch 配置在模板中是字符串。**C3 后此规则已变更**——`themePackConfig` 现为 `Map<String, Any>`，保留原始类型。以本章为准。
+
+### 17.1 类型化保留机制
+
+C3 之前：APP 持久化配置时所有值都转为字符串，传入模板的 `themePackConfig` 是 `Map<String, String>`。
+C3 之后：APP 仍以字符串持久化，但在传入模板上下文（`SiteRenderData.themePackConfig`）时**保留类型化值**，`themePackConfig` 现为 `Map<String, Any>`。
+
+类型还原规则（依据 `effectiveType`）：
+
+| effectiveType | 模板中类型 | 示例 |
+|---------------|------------|------|
+| `switch` | Boolean | `true` / `false` |
+| `number` / `slider` | Double | `760.0` |
+| `compound` | String（JSON 对象字符串，透传） | `'{"start":"#fff"}'` |
+| `array`（C8） | `List<String>` | `["link1","link2"]` |
+| 其他（color/input/select/textarea/code/...） | String | `"#c0392b"` |
+
+> **特殊变量 `showHero`** 仍为预处理后的 Boolean，可直接 `{% if showHero %}`。
+
+### 17.2 模板中的类型化判断
+
+**Boolean（switch 类型）：**
+
+```pebble
+{# ✅ C3 后：直接 if 判断 Boolean #}
+{% if themePackConfig.dark_mode %}暗色模式{% endif %}
+{% if themePackConfig.show_hero %}显示大标题{% endif %}
+{% if themePackConfig.view %}启用访客统计{% endif %}
+
+{# 旧式字符串比较仍兼容（但不再必需） #}
+{% if themePackConfig.dark_mode == "true" %}暗色模式{% endif %}
+```
+
+**Number（slider/number 类型）：**
+
+```pebble
+{# 直接用数字比较 #}
+{% if themePackConfig.content_width > 800 %}宽屏布局{% endif %}
+
+{# 直接输出数值 #}
+:max-width: {{ themePackConfig.content_width }}px;
+```
+
+**String（color/select/input 类型）：**
+
+```pebble
+{# 颜色值 #}
+:root { --primary: {{ themePackConfig.accent_color | default("#c0392b") }}; }
+
+{# select 值比较 #}
+{% if themePackConfig.columns == "2" %}两列布局{% endif %}
+```
+
+### 17.3 与旧式 `{{占位符}}` 的区别
+
+`custom.css` 和 `custom.js` 中的 `{{key}}` 占位符是**字符串替换**机制（见第 7.2、8.5 节），不受 C3 影响——值在替换前会被 `toString()` 转为字符串。
+
+| 场景 | 机制 | 类型 |
+|------|------|------|
+| `custom.css` 中的 `{{accent_color}}` | 字符串替换 | 始终为 String |
+| `custom.js` 中的 `{{dark_mode}}` | 字符串替换 | 始终为 String（需 `"{{dark_mode}}"` 引号包裹） |
+| `.peb` 模板中的 `{{ themePackConfig.accent_color }}` | Pebble 渲染 | String |
+| `.peb` 模板中的 `{% if themePackConfig.dark_mode %}` | Pebble 渲染 | **Boolean**（C3 后） |
+| `.peb` 模板中的 `{% if themePackConfig.content_width > 800 %}` | Pebble 渲染 | **Double**（C3 后） |
+
+> **关键差异**：CSS/JS 占位符是字符串拼接，类型丢失；模板变量是 Pebble 渲染，类型保留。
+
+### 17.4 类型判断最佳实践
+
+由于历史主题中 switch 配置可能以字符串 `"true"` 持久化（旧版 APP 写入），C3 的 `buildBaseContext()` 内部 `isTrue()` 辅助函数做了兼容处理：接受 Boolean `true` 或字符串 `"true"`。但模板中直接 `{% if themePackConfig.xxx %}` 在 Pebble 4.x 中：
+- Boolean `true` → 真
+- 字符串 `"true"` → 真（非空字符串）
+- 字符串 `"false"` → **真**（非空字符串！这是 Pebble 4.x 的陷阱）
+
+**因此对 switch 配置的判断建议：**
+
+```pebble
+{# ✅ 最安全：显式比较（兼容 Boolean 和字符串两种持久化形式） #}
+{% if themePackConfig.dark_mode == true or themePackConfig.dark_mode == "true" %}...{% endif %}
+
+{# ✅ 简洁写法（C3 后 Boolean 形式可直接 if） #}
+{% if themePackConfig.dark_mode %}...{% endif %}
+```
+
+> 由于 Pebble 4.x 对字符串 `"false"` 的判断为真，**强烈推荐用显式比较**，避免配置值持久化形式不一致导致行为异常。
+
+---
+
+## 18. C5 自定义页面机制
+
+C5 允许主题开发者通过在 `templates/` 目录（或主题包根目录）添加非保留名的 `.peb` 文件，自动生成独立静态页面。
+
+### 18.1 工作原理
+
+`SiteRenderer.discoverCustomPages()` 在渲染前扫描模板目录，对每个 `.peb` 文件（仅根目录的文件，子目录中的文件会被自动跳过）：
+- 文件名（不含 `.peb`）不在保留名集合中 → 视为自定义页面
+- 文件名在保留名集合中 → 跳过
+
+**保留名集合：**
+
+```
+base, index, archives, tags, tag, post, friends, 404,
+header, footer, sidebar, pagination, comment, post-card, menu-item
+```
+
+> 这些保留名对应系统必需模板或常见 partial 名（C6），不会被渲染为自定义页面。
+
+### 18.2 输出路径
+
+每个自定义页面渲染到 `/{name}/index.html`，可通过 `/{name}/` 访问。
+
+| 模板文件 | 输出路径 | 访问 URL |
+|----------|----------|----------|
+| `about.peb` | `/about/index.html` | `/about/` |
+| `links.peb` | `/links/index.html` | `/links/` |
+| `changelog.peb` | `/changelog/index.html` | `/changelog/` |
+
+### 18.3 模板上下文
+
+自定义页面模板可访问全部站点上下文（与 `base.peb` 相同），并额外注入 `page` 变量：
+
+```pebble
+{# 自定义页面模板示例 about.peb #}
+{% extends "base" %}
+
+{% block content %}
+<h1>{{ page.title }}</h1>
+<p>这是 {{ page.name }} 页面。</p>
+
+<h2>站点信息</h2>
+<p>站点名：{{ site.siteName }}</p>
+<p>域名：{{ site.domain }}</p>
+
+<h2>最新文章</h2>
+<ul>
+{% for post in posts | slice(0, 5) %}
+<li><a href="{{ post.link }}">{{ post.title }}</a></li>
+{% endfor %}
+</ul>
+{% endblock %}
+```
+
+**`page` 对象字段：**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `name` | string | 页面名（文件名，如 `about`） |
+| `title` | string | 页面标题（首字母大写形式，如 `About`） |
+| `template` | string | 模板名（与 `name` 相同） |
+
+### 18.4 在导航菜单中遍历自定义页面
+
+C5 还会向所有页面模板的上下文注入 `customPages` 列表（仅当主题中存在自定义页面时），可在 `base.peb` 的导航中遍历：
+
+```pebble
+<nav class="site-nav">
+    <div class="nav-links">
+        <a href="./" class="nav-link">首页</a>
+        <a href="archives/" class="nav-link">归档</a>
+        <a href="tags/" class="nav-link">标签</a>
+        {% if customPages is defined and customPages is not empty %}
+        {% for page in customPages %}
+        <a href="{{ page.link }}" class="nav-link">{{ page.title }}</a>
+        {% endfor %}
+        {% endif %}
+    </div>
+</nav>
+```
+
+> `customPages` 每项含 `name`、`title`、`link`（相对根目录的路径，如 `about/`）。
+
+### 18.5 与隐藏文章的区别
+
+C5 自定义页面与"hideInList 文章"是两种不同机制：
+
+| 机制 | 来源 | 输出路径 | 出现在导航 |
+|------|------|----------|------------|
+| C5 自定义页面 | 主题 `.peb` 文件 | `/{name}/index.html` | 自行遍历 `customPages` |
+| 隐藏文章（hideInList） | 用户文章数据 | `post/{fileName}/` | **不**出现（已修复语义冲突） |
+
+> C5 自定义页面是主题级别的页面（如"关于"页），隐藏文章是用户内容级别的页面（不展示在列表但可直链访问）。
+
+---
+
+## 19. C6 partials 与宏
+
+C6 规范化主题模板系统中 partials（可复用片段）与宏（macro）的开发约定。
+
+### 19.1 目录约定
+
+**约定路径**：`templates/partials/`（或主题包根目录下的 `partials/`）存放可复用片段模板。
+
+```
+my-theme/
+├── templates/                {# 或直接放在根目录 #}
+│   ├── base.peb
+│   ├── index.peb
+│   ├── post.peb
+│   └── partials/             {# C6 约定目录 #}
+│       ├── header.peb        {# 站点页头 #}
+│       ├── footer.peb        {# 站点页脚 #}
+│       ├── post-card.peb     {# 文章卡片 #}
+│       ├── pagination.peb    {# 分页导航 #}
+│       ├── comment.peb       {# 评论区 #}
+│       ├── sidebar.peb       {# 侧边栏 #}
+│       ├── menu-item.peb     {# 菜单项 #}
+│       └── macros.peb        {# 通用宏定义 #}
+├── custom.css
+├── custom.js
+└── theme.json
+```
+
+> 路径取决于主题包布局：
+> - 若主题用 `templates/` 子目录布局，partials 放在 `templates/partials/`
+> - 若主题用根目录布局（推荐内置主题用此方式），partials 放在 `partials/`
+
+### 19.2 调用方式
+
+用 Pebble 的 `{% include %}` 标签引入 partial：
+
+```pebble
+{# 在 base.peb 中引入 header #}
+{% include 'partials/header' %}
+
+{# 在 index.peb 中引入 post-card（注意：include 不能用在 extends 子模板外，需在 block 内） #}
+{% block content %}
+<div class="post-list">
+{% for post in posts %}
+{% include 'partials/post-card' %}
+{% endfor %}
+</div>
+{% endblock %}
+```
+
+**路径解析规则**（`PebbleTemplateEngine` 行为）：
+- `FileLoader` 以 `templatesDir` 为根目录，`suffix = ".peb"`
+- `{% include 'partials/header' %}` 含 `/` → 直接拼接为 `templatesDir/partials/header.peb` 查找
+- `{% include 'header' %}` 不含 `/` → 由 Pebble 解析为相对当前模板的路径（不推荐，建议总是用 `partials/` 前缀）
+
+### 19.3 partials 自动继承上下文
+
+partials 通过 `{% include %}` 引入时，**自动继承当前模板的完整上下文**，无需显式传参：
+
+```pebble
+{# partials/post-card.peb 可直接使用 post 变量（来自外层 for 循环） #}
+<article class="post-card">
+    <a href="{{ post.link }}" class="post-card-title">{{ post.title }}</a>
+    <span class="post-date">{{ post.date }}</span>
+    <div class="post-card-abstract">{{ post.abstract | raw }}</div>
+</article>
+```
+
+```pebble
+{# 在 index.peb 中调用，post 来自外层 for 循环上下文 #}
+{% for post in posts %}
+{% include 'partials/post-card' %}
+{% endfor %}
+```
+
+### 19.4 partials 不会被渲染为自定义页面
+
+`SiteRenderer.discoverCustomPages()` 只扫描 `templatesDir`（即 `templates/` 或主题根目录）下的**文件**，子目录（如 `partials/`）会被 `f.isFile` 过滤器自动跳过。
+
+**这意味着：**
+- `partials/header.peb` 不会被渲染为 `/partials/header/index.html`
+- partials 仅在被 `{% include %}` 引用时才会被解析
+- 主题开发者可放心在 partials/ 下放任意 `.peb` 文件
+
+**保留名集合**（避免误触发自定义页面渲染）已包含常见 partial 名：`header`、`footer`、`sidebar`、`pagination`、`comment`、`post-card`、`menu-item`。即使开发者误把这些文件放在根目录（而非 `partials/` 子目录），也不会被渲染为自定义页面。
+
+> 但仍**强烈建议**把 partial 文件统一放在 `partials/` 子目录下，避免命名冲突和文件结构混乱。
+
+### 19.5 宏定义（{% macro %}）
+
+Pebble 支持 `{% macro %}` 块定义可复用函数。约定将通用宏集中定义在 `partials/macros.peb`，其他模板通过 `{% import %}` 引入后调用。
+
+**定义宏（partials/macros.peb）：**
+
+```pebble
+{# 文章卡片宏 #}
+{% macro post_card(post) %}
+<article class="post-card">
+    {% if post.feature %}
+    <a href="{{ post.link }}" class="post-card-cover">
+        <img src="{{ post.feature }}" alt="{{ post.title }}" loading="lazy">
+    </a>
+    {% endif %}
+    <div class="post-card-body">
+        <span class="post-date">{{ post.date }}</span>
+        <h2 class="post-card-title"><a href="{{ post.link }}">{{ post.title }}</a></h2>
+        <div class="post-card-abstract">{{ post.abstract | raw }}</div>
+    </div>
+</article>
+{% endmacro %}
+
+{# 分页导航宏 #}
+{% macro pagination_nav(pagination) %}
+{% if pagination.total > 1 %}
+<nav class="pagination">
+    {% if pagination.prev %}
+    <a href="{{ pagination.prev }}" class="page-prev">← 上一页</a>
+    {% endif %}
+    <span class="page-info">{{ pagination.current }} / {{ pagination.total }}</span>
+    {% if pagination.next %}
+    <a href="{{ pagination.next }}" class="page-next">下一页 →</a>
+    {% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{# 标签云宏 #}
+{% macro tag_chip(tag) %}
+<a href="{{ tag.link }}" class="tag-chip">
+    <span class="tag-name">{{ tag.name }}</span>
+    {% if tag.count > 0 %}
+    <span class="tag-count">{{ tag.count }}</span>
+    {% endif %}
+</a>
+{% endmacro %}
+```
+
+**导入并调用宏：**
+
+```pebble
+{# 在 index.peb 中 #}
+{% extends "base" %}
+{% import 'partials/macros' as macros %}
+
+{% block content %}
+{% if posts is not empty %}
+<div class="post-list">
+    {% for post in posts %}
+    {{ macros.post_card(post) }}
+    {% endfor %}
+</div>
+{{ macros.pagination_nav(pagination) }}
+{% else %}
+<div class="empty">暂无文章</div>
+{% endif %}
+{% endblock %}
+```
+
+### 19.6 partials 与宏的选择
+
+| 场景 | 推荐机制 | 原因 |
+|------|----------|------|
+| 页头/页脚等结构性片段 | `{% include %}` | 体积大、参数少、上下文继承即可 |
+| 文章卡片（循环内） | `{% include %}` | 自动继承 for 循环的 post 变量 |
+| 分页导航（需显式传参） | `{% macro %}` | 同一页面可能多处调用、参数明确 |
+| 标签 chip（多处复用） | `{% macro %}` | 显式传 tag 参数，避免上下文依赖 |
+| 简单 HTML 片段 | `{% include %}` | 简单直观 |
+
+### 19.7 C6 实现说明
+
+**代码层面无需修改**——`PebbleTemplateEngine` 的 `FileLoader` 已天然支持子目录路径，`SiteRenderer.discoverCustomPages()` 的 `f.isFile` 过滤器已天然排除 `partials/` 子目录。C6 仅是**文档化约定**，让主题开发者有统一规范可循。
+
+---
+
+## 20. C7 CSS 模板化
+
+C7 让 `custom.css` 不仅支持传统的 `{{变量}}` 占位符替换，还支持完整的 Pebble 模板语法（`{% if %}`、`{% for %}`、`{{ var }}` 等）。
+
+### 20.1 触发条件
+
+`SiteRenderer.processThemeCss()` 检测 `custom.css` 中是否包含 `{%` 字符串：
+- **包含 `{%`** → 先用 Pebble 引擎渲染（支持 `{% if %}`、`{% for %}`、过滤器等完整语法），再做 `{{变量}}` 占位符替换
+- **不包含 `{%`** → 跳过 Pebble 渲染，仅做 `{{变量}}` 占位符替换（兼容旧主题）
+
+> 这意味着旧主题的 `{{accent_color}}` 简单占位符仍可用，新主题可用 Pebble 语法实现更复杂的 CSS 逻辑。
+
+### 20.2 CSS 中的 Pebble 上下文
+
+CSS 模板渲染时上下文仅包含 `themePackConfig`：
+
+```pebble
+{# CSS 中可访问 themePackConfig 的所有配置项 #}
+:root {
+    --primary: {{ themePackConfig.accent_color | default("#c0392b") }};
+    --content-width: {{ themePackConfig.content_width }}px;
+}
+```
+
+> 注意：CSS 模板上下文**不包含** `site`、`posts` 等运行时变量，因为 CSS 在站点渲染前生成。
+
+### 20.3 Pebble 语法示例
+
+**条件样式（暗色模式）：**
+
+```css
+{# 根据暗色模式开关输出不同样式 #}
+{% if themePackConfig.dark_mode == true or themePackConfig.dark_mode == "true" %}
+body { background: #1a1a1a; color: #eee; }
+.post-card { background: #2a2a2a; border-color: #444; }
+{% else %}
+body { background: #fafaf7; color: #2c2c2c; }
+{% endif %}
+```
+
+**select 配置值匹配：**
+
+```css
+{# 根据 columns 配置生成不同网格列数 #}
+{% if themePackConfig.columns == "1" %}
+.post-grid { grid-template-columns: 1fr; }
+{% elseif themePackConfig.columns == "3" %}
+.post-grid { grid-template-columns: repeat(3, 1fr); }
+{% else %}
+.post-grid { grid-template-columns: repeat(2, 1fr); }
+{% endif %}
+```
+
+**循环生成多套样式：**
+
+```css
+{# 为多个色调生成对应的 .bg-tone-xxx 类 #}
+{% for tone in ["pink", "lilac", "mint"] %}
+html[data-tone="{{ tone }}"] body { background: var(--bg-{{ tone }}); }
+{% endfor %}
+```
+
+**过滤器使用：**
+
+```css
+{# 用 default 过滤器提供回退值 #}
+:root {
+    --accent: {{ themePackConfig.accent_color | default("#c0392b") }};
+    --radius: {{ themePackConfig.border_radius | default("6px") }};
+}
+
+{# 用 truncate 过滤器截断长描述 #}
+.site-description::after {
+    content: "{{ site.siteDescription | striptags | truncate(50) }}";
+}
+```
+
+### 20.4 旧式占位符兼容
+
+C7 后传统 `{{变量}}` 占位符仍完全兼容：
+
+```css
+{# 这两种写法等价（在不含 {% 的 CSS 中） #}
+:root {
+    --primary: {{accent_color}};
+    --primary: {{ themePackConfig.accent_color }};
+}
+
+{# 条件块语法仍支持 #}
+{{#dark_mode}}
+body { background: #1a1a1a; }
+{{/dark_mode}}
+```
+
+> 但建议新主题用 Pebble 语法（`{% if %}`），更强大且类型安全。
+
+### 20.5 C7 注意事项
+
+1. **autoEscaping 影响**：引擎开启 `autoEscaping(true)`，CSS 中的 `&` 会被转义为 `&amp;`。但 CSS 中 `&` 极少出现（仅在 SVG data URI 中），可接受。
+2. **`renderString` 失败回退**：CSS 模板语法错误时，`renderString` 返回原文，不影响后续 `{{变量}}` 替换。
+3. **执行顺序**：先 Pebble 渲染（处理 `{% %}` 和 `{{ themePackConfig.xxx }}`），再 `{{变量}}` 占位符替换（处理 `{{key}}`），最后追加 scheme CSS。
+4. **不要在 CSS 中用 `site.xxx`**：CSS 渲染时上下文只有 `themePackConfig`，引用 `site.siteName` 等会得到空字符串。
+
+---
+
+## 21. C8 array 配置类型
+
+C8 引入 `array` 类型的配置项，让用户在 UI 中可增删列表项（如自定义链接列表、社交账号列表等）。
+
+### 21.1 theme.json 声明
+
+```json
+{
+  "name": "custom_links",
+  "label": "自定义链接",
+  "group": "社交",
+  "type": "array",
+  "value": [
+    "https://github.com/yourname",
+    "https://twitter.com/yourname"
+  ],
+  "note": "导航底部展示的自定义链接列表"
+}
+```
+
+**字段说明：**
+- `type` 必须为 `"array"`
+- `value` 是字符串数组（`string[]`），每项为一个列表项
+- UI 中表现为可增删的标签输入控件
+
+### 21.2 模板中作为 List<String> 访问
+
+C3 类型化保留机制下，`array` 类型在模板中作为 `List<String>` 访问：
+
+```pebble
+{# 遍历自定义链接 #}
+{% if themePackConfig.custom_links is not empty %}
+<ul class="custom-links">
+    {% for link in themePackConfig.custom_links %}
+    <li><a href="{{ link | https_upgrade }}" target="_blank" rel="noopener">{{ link }}</a></li>
+    {% endfor %}
+</ul>
+{% endif %}
+```
+
+```pebble
+{# 用 length 过滤器获取数量 #}
+<p>共 {{ themePackConfig.custom_links | length }} 个自定义链接</p>
+
+{# 用 contains 过滤器判断是否包含某链接 #}
+{% if themePackConfig.custom_links | contains("github.com") %}
+<span class="github-badge">GitHub 用户</span>
+{% endif %}
+
+{# 用 slice 过滤器取前 N 个 #}
+{% for link in themePackConfig.custom_links | slice(0, 3) %}
+<a href="{{ link }}">{{ link }}</a>
+{% endfor %}
+```
+
+### 21.3 在 custom.js 中读取
+
+`array` 配置在 `custom.js` 中通过 `{{key}}` 占位符替换时会被 `toString()` 转为字符串（如 `[https://a, https://b]`），不便于直接使用。推荐方案：
+
+**方案 1：用 `json_encode` 过滤器在模板中输出 JSON，JS 解析**
+
+```pebble
+{# 在 base.peb 中输出 JSON 到全局变量 #}
+<script>
+window.GRIDEA_CONFIG = window.GRIDEA_CONFIG || {};
+window.GRIDEA_CONFIG.custom_links = {{ themePackConfig.custom_links | json_encode | raw }};
+</script>
+```
+
+```javascript
+{# 在 custom.js 中读取 #}
+(function() {
+    var links = window.GRIDEA_CONFIG && window.GRIDEA_CONFIG.custom_links || [];
+    links.forEach(function(link) {
+        console.log('Custom link:', link);
+    });
+})();
+```
+
+**方案 2：在模板中用 for 循环输出 JS 数组字面量**
+
+```pebble
+<script>
+var customLinks = [
+    {% for link in themePackConfig.custom_links %}
+    "{{ link | escape }}"{% if not loop.last %},{% endif %}
+    {% endfor %}
+];
+</script>
+```
+
+### 21.4 array 类型与 multiselect 的区别
+
+| 类型 | 数据结构 | UI 控件 | 用途 |
+|------|----------|---------|------|
+| `array` | `List<String>` | 自由增删的标签输入 | 任意字符串列表（链接、关键词等） |
+| `multiselect` | String（逗号分隔） | 从预定义 options 中多选 | 受限选项集合（如 `shadow,glass`） |
+
+> `multiselect` 的值是逗号分隔字符串，模板中需自行 split 或与 `options` 中的 value 比较；`array` 直接是 List，更便于遍历。
+
+---
+
+## 22. C9 数据扩展
+
+C9 列出所有可用模板变量及其数据结构，作为第 5.4 节的完整扩展。
+
+### 22.1 完整模板变量列表
+
+以下变量在 `buildBaseContext()` 注入后，所有页面模板可用：
+
+#### 站点信息（site）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `site` | object | 站点信息对象 |
+| `site.siteName` | string | 站点名称 |
+| `site.siteDescription` | string | 站点描述 |
+| `site.siteAuthor` | string | 作者名 |
+| `site.siteFavicon` | string | favicon URL |
+| `site.siteAvatar` | string | 头像 URL |
+| `site.footerInfo` | string | 页脚信息 |
+| `site.domain` | string | 站点域名 |
+| `site.menus` | list | 菜单数组，每项见 `menu.*` |
+
+#### 菜单（menu）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `menu.name` | string | 菜单显示名 |
+| `menu.link` | string | 菜单链接（相对路径） |
+| `menu.openType` | string | 打开方式：`"Internal"`（当前页）/ `"External"`（新窗口） |
+
+#### 通用渲染上下文
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `baseUrl` | string | 当前页面的 `<base href>` 值 |
+| `title` | string | 页面标题（含站点名后缀） |
+| `htmlDataAttrs` | string | `<html>` 标签的 data-* 属性字符串（需 `\| raw`） |
+| `themeVarsStyle` | string | CSS 变量 `<style>` 标签（需 `\| raw`，见 16.1） |
+| `cssAssets` | list | type=css 的资源列表，每项见 `asset.*` |
+| `jsAssets` | list | type=js 的资源列表，每项见 `asset.*` |
+| `extraScripts` | string | 统计代码四件套 HTML（需 `\| raw`，见 16.2） |
+| `themePackConfig` | `Map<String, Any>` | 主题配置（C3 类型化保留，见 17） |
+| `showHero` | boolean | 是否显示首页大标题（预处理 Boolean） |
+| `inlineMainCss` | string | 主 CSS 文本内容（需 `\| raw`，见 16.5） |
+
+#### 资源对象（asset，cssAssets/jsAssets 元素）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `asset.src` | string | 资源相对路径（如 `scripts/gallery.js`） |
+| `asset.type` | string | 资源类型：`css`/`js`/`font`/`image`/`file` |
+| `asset.defer_` | boolean | JS 是否 defer（注意末尾下划线，避免与 Pebble 关键字冲突） |
+| `asset.async_` | boolean | JS 是否 async |
+
+#### 自定义页面列表（customPages，仅当主题含自定义页面时存在）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `customPages` | list | 自定义页面列表，每项见 `customPage.*` |
+| `customPage.name` | string | 页面名（如 `about`） |
+| `customPage.title` | string | 页面标题（首字母大写，如 `About`） |
+| `customPage.link` | string | 页面链接（相对根目录，如 `about/`） |
+
+#### 首页/标签详情页（index.peb、tag.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `posts` | list | 当前页文章列表，每项见 `post.*` |
+| `pagination` | object | 分页对象，见 `pagination.*` |
+| `pagination.prev` | string | 上一页链接（相对根目录，空字符串表示无） |
+| `pagination.next` | string | 下一页链接 |
+| `pagination.current` | number | 当前页码 |
+| `pagination.total` | number | 总页数 |
+
+#### 文章详情页（post.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `post` | object | 当前文章，见 `post.*` |
+| `commentHtml` | string | 评论区 HTML（需 `\| raw`） |
+| `ogTags` | string | Open Graph 标签 HTML（需 `\| raw`，见 16.3） |
+| `jsonLd` | string | JSON-LD 结构化数据 HTML（需 `\| raw`，见 16.4） |
+
+#### 归档页（archives.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `archivesByYear` | list | 按年份分组的文章列表 |
+| `archivesByYear[].year` | string | 年份（如 `"2024"`） |
+| `archivesByYear[].posts` | list | 该年文章列表 |
+
+#### 标签总览页（tags.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `tags` | list | 所有标签列表，每项见 `tag.*` |
+
+#### 标签详情页（tag.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `tag` | object | 当前标签，见 `tag.*` |
+| `posts` | list | 该标签下的文章列表 |
+| `pagination` | object | 分页对象（当前总是 current=1, total=1） |
+
+#### 友链页（friends.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `friendLinks` | list | 友链数组，每项见 `friendLink.*` |
+| `friendLink.name` | string | 友链名 |
+| `friendLink.url` | string | 友链 URL |
+| `friendLink.avatar` | string | 友链头像 URL |
+| `friendLink.description` | string | 友链描述 |
+
+#### 自定义页面模板（如 about.peb）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `page` | object | 当前页面信息，见 `page.*` |
+| `page.name` | string | 页面名 |
+| `page.title` | string | 页面标题 |
+| `page.template` | string | 模板名 |
+| + 全部 base 上下文 + `posts` 等可遍历站点数据 | | |
+
+### 22.2 文章对象（post）
+
+文章对象在多个页面（index、tag、post 等）中以 `posts` 列表或 `post` 单例形式出现。
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `post.fileName` | string | 文件名（用作目录名） |
+| `post.title` | string | 标题 |
+| `post.content` | string | HTML 正文（需 `\| raw`） |
+| `post.abstract` | string | HTML 摘要（需 `\| raw`） |
+| `post.description` | string | 纯文本描述（SEO 用） |
+| `post.date` | string | 日期（如 `2024-01-15`） |
+| `post.tags` | list | 标签数组，每项见 `tag.*` |
+| `post.feature` | string | 封面图 URL |
+| `post.link` | string | 文章链接（相对路径，如 `post/xxx/`） |
+| `post.hideInList` | boolean | 是否在列表中隐藏 |
+| `post.isTop` | boolean | 是否置顶 |
+| `post.stats` | object | 统计对象，见 `stats.*` |
+| `post.stats.words` | number | 字数 |
+| `post.stats.minutes` | number | 阅读分钟 |
+| `post.stats.time` | number | 阅读时长（毫秒） |
+| `post.toc` | string | 目录 HTML（需 `\| raw`，可能为空） |
+| `post.prevPost` | object\|null | 上一篇文章（用 `is not null` 判断） |
+| `post.nextPost` | object\|null | 下一篇文章 |
+
+### 22.3 标签对象（tag）
+
+| 路径 | 类型 | 说明 |
+|------|------|------|
+| `tag.name` | string | 标签显示名（保留原始中文） |
+| `tag.slug` | string | URL slug（受 `theme.tagUrlFormat` 控制） |
+| `tag.link` | string | 标签链接（相对路径，如 `tag/xxx/`） |
+| `tag.count` | number | 该标签下的文章数（仅在 `tags` 列表中非零） |
+
+### 22.4 htmlDataAttrs 完整映射表
+
+`htmlDataAttrs` 根据 `themePackConfig` 自动生成 `<html>` 标签的 `data-*` 属性。完整映射：
+
+| 配置键 | data 属性 | 取值示例 |
+|--------|----------|----------|
+| `card_style` | `data-card` | `"shadow"`、`"glass"` |
+| `content_width` | `data-width` | `"760"` |
+| `dark_mode` | `data-theme` | `"dark"` / `"light"` |
+| `columns` | `data-columns` | `"1"`、`"2"`、`"3"` |
+| `drop_cap` | `data-drop-cap` | `"true"` / `"false"` |
+| `card_blur` | `data-blur` | `"true"` / `"false"` |
+| `cursor_blink` | `data-cursor` | `"true"` / `"false"` |
+| `column_count` | `data-cols` | `"2"`、`"3"` |
+| `sidebar_width` | `data-sidebar-width` | `"280"` |
+| `show_social` | `data-social` | `"true"` / `"false"` |
+| `scanline` | `data-scanline` | `"true"` / `"false"` |
+| `bg_tone` | `data-tone` | `"pink"`、`"lilac"` |
+| `vertical_title` | `data-vertical` | `"true"` / `"false"` |
+
+CSS 中通过属性选择器响应：
+
+```css
+html[data-theme="dark"] body { background: #1a1a1a; color: #eee; }
+html[data-columns="3"] .post-grid { grid-template-columns: repeat(3, 1fr); }
+html[data-scanline="true"] body::after { /* CRT 扫描线 */ }
+```
+
+### 22.5 使用示例
+
+**完整的 base.peb 头部：**
+
+```pebble
+<!DOCTYPE html>
+<html lang="zh-CN"{{ htmlDataAttrs | raw }}>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <meta name="description" content="{{ site.siteDescription | striptags }}">
+    {% if site.siteAuthor %}<meta name="author" content="{{ site.siteAuthor }}">{% endif %}
+    {% if site.siteFavicon %}<link rel="icon" href="{{ site.siteFavicon | https_upgrade }}">{% endif %}
+    <base href="{{ baseUrl }}">
+    {% if themeVarsStyle %}{{ themeVarsStyle | raw }}{% endif %}
+    {% for asset in cssAssets %}
+    <link rel="stylesheet" href="{{ asset.src }}">
+    {% endfor %}
+    {% if inlineMainCss %}
+    <style>{{ inlineMainCss | raw }}</style>
+    {% else %}
+    <link rel="stylesheet" href="styles/main.css">
+    {% endif %}
+    {% block head %}{% endblock %}
+</head>
+<body>
+    {% include 'partials/header' %}
+    <main class="container">{% block content %}{% endblock %}</main>
+    {% include 'partials/footer' %}
+    {{ extraScripts | raw }}
+    {% for asset in jsAssets %}
+    <script src="{{ asset.src }}"{% if asset.defer_ %} defer{% endif %}{% if asset.async_ %} async{% endif %}></script>
+    {% endfor %}
+    <script src="scripts/custom.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
+```
+
+---
+
+## 23. R5 JS 引号包裹规范
+
+> **本章为 R5 安全规范**，是主题开发中**最容易出错的安全陷阱**。请务必让 AI 助手和人类开发者严格遵守。
+
+### 23.1 规范要求
+
+主题开发者在 `custom.js` 或 `.peb` 内联 `<script>` 中使用 `{{变量名}}` 占位符读取主题配置值时，**必须用引号包裹占位符**：
+
+```javascript
+// ✅ 正确：用引号包裹
+var siteName = "{{ themePackConfig.site_name }}";
+var accentColor = '{{ themePackConfig.accent_color }}';
+var description = `{{ themePackConfig.site_description }}`;
+
+// ❌ 错误：裸占位符（无引号包裹）
+var siteName = {{ themePackConfig.site_name }};
+var accentColor = {{themePackConfig.accent_color}};
+```
+
+### 23.2 原因：escapeJsStringValue 转义机制
+
+`SiteRenderer.processThemeJs()` 在替换 `{{key}}` 占位符前，会调用 `escapeJsStringValue()` 转义配置值中的特殊字符：
+
+| 原字符 | 转义为 | 说明 |
+|--------|--------|------|
+| `\` | `\\` | 反斜杠转义 |
+| `'` | `\'` | 单引号转义 |
+| `"` | `\"` | 双引号转义 |
+| `\n` | `\\n` | 换行符转义 |
+| `\r` | `\\r` | 回车符转义 |
+| `</` | `<\\/` | 防止 `</script>` 闭合标签 |
+
+**关键前提**：转义后的值（如 `He said \"hi\"`）**只有被引号包裹时**才是合法的 JS 字符串字面量。裸占位符会让转义后的引号成为 JS 语法的一部分，导致语法错误或脚本注入。
+
+### 23.3 反面示例分析
+
+**配置值：** `site_name = 'He said "hi" to me'`（含双引号）
+
+**escapeJsStringValue 转义后：** `He said \"hi\" to me`
+
+```javascript
+// ❌ 错误：裸占位符
+var siteName = He said \"hi\" to me;
+// 解析为：var siteName = He said "hi" to me;
+// JS 语法错误：未声明的标识符 He，引号不匹配 → 整个 custom.js 崩溃
+
+// ✅ 正确：引号包裹
+var siteName = "He said \"hi\" to me";
+// 解析为合法字符串：'He said "hi" to me'
+```
+
+**配置值：** `accent_color = '#c0392b'`（普通颜色值）
+
+```javascript
+// ❌ 即使是普通值，裸占位符也会出错
+var color = #c0392b;
+// JS 语法错误：# 是非法起始字符
+
+// ✅ 引号包裹
+var color = "#c0392b";
+```
+
+**配置值：** `dark_mode = true`（Boolean，C3 类型化）
+
+```javascript
+// ⚠️ 注意：{{dark_mode}} 在 JS 中是字符串替换，不是 Pebble 渲染
+// 即使 C3 在 .peb 中保留了 Boolean 类型，custom.js 中的 {{key}} 占位符
+// 仍是字符串替换（值会被 toString() 转为 "true" / "false"）
+
+// ✅ 推荐：用引号包裹后比较
+var darkMode = "{{ themePackConfig.dark_mode }}" === "true";
+
+// ⚠️ 不推荐：依赖 Boolean 类型（仅适用于确实不含引号/反斜杠的简单值）
+var darkMode = {{ dark_mode }};
+// 风险：若值意外为字符串 "true" 而非 Boolean true，行为可能与预期不同
+```
+
+### 23.4 在 .peb 内联脚本中的写法
+
+`.peb` 模板中的内联 `<script>` 使用 `{{ themePackConfig.xxx }}` 是 **Pebble 渲染**（非字符串替换），但仍建议用引号包裹以兼容含特殊字符的值：
+
+```pebble
+{% block scripts %}
+{% verbatim %}
+<script>
+(function() {
+    'use strict';
+    // ✅ 推荐写法：引号包裹
+    var siteName = "{{ themePackConfig.site_name | default('My Blog') }}";
+    var accentColor = "{{ themePackConfig.accent_color | default('#c0392b') }}";
+    
+    // 使用...
+    document.documentElement.style.setProperty('--accent', accentColor);
+    document.title = siteName + ' - ' + document.title;
+})();
+</script>
+{% endverbatim %}
+{% endblock %}
+```
+
+### 23.5 R5 检查清单
+
+发布主题前必须检查：
+
+- [ ] `custom.js` 中所有 `{{变量名}}` 占位符都用 `"..."` 或 `'...'` 包裹
+- [ ] `.peb` 内联 `<script>` 中所有 `{{ themePackConfig.xxx }}` 都用引号包裹
+- [ ] 数值类型配置（如 `content_width`）若用于 JS 数值运算，用 `parseInt("{{content_width}}", 10)` 或 `Number("{{content_width}}")` 转换
+- [ ] Boolean 类型配置（如 `dark_mode`）在 JS 中用 `=== "true"` 比较而非直接 if 判断
+- [ ] 含特殊字符的配置值（颜色 `#xxx`、URL `https://...`、JSON 字符串）必须引号包裹
+
+### 23.6 C3 类型化与 R5 的关系
+
+C3 让 `.peb` 模板中 `themePackConfig` 保留类型化值（Boolean/Double/List 等），但 `custom.js` 中的 `{{key}}` 占位符**仍是字符串替换**（在 Pebble 渲染之前由 `processThemeJs` 处理）。
+
+| 场景 | 机制 | 类型 |
+|------|------|------|
+| `custom.js` 中的 `{{dark_mode}}` | `processThemeJs` 字符串替换 | 始终为 String，**必须用引号包裹**（R5） |
+| `.peb` 中的 `{{ themePackConfig.dark_mode }}` | Pebble 渲染 | Boolean（C3 后），可用 `| json_encode` 输出 |
+| `.peb` 内联 `<script>` 中的 `{{ themePackConfig.dark_mode }}` | Pebble 渲染 | Boolean，但输出到 JS 仍建议引号包裹 |
+
+> **结论**：无论是 CSS 占位符、JS 占位符，还是 .peb 内联脚本中的变量，**用引号包裹总是更安全的选择**。
+
+---
+
 ## 附录：变量速查表
 
 ### 模板变量完整列表
@@ -2386,8 +3551,19 @@ Compress-Archive -Path * -DestinationPath ../my-theme.zip
 
 ---
 
-**文档版本**：1.0.0  
-**最后更新**：2026-08-02  
-**适用 Gridea 版本**：基于 Pebble 4.x 的 Android 客户端  
+**文档版本**：1.1.0  
+**最后更新**：2026-08-04  
+**适用 Gridea 版本**：基于 Pebble 4.x 的 Android 客户端（含 C1-C9 / R5 新能力）  
+
+本版本新增章节：
+- [第 15 章 C1 自定义过滤器](#15-c1-自定义过滤器)（9 个过滤器完整说明）
+- [第 16 章 C2 空壳变量状态](#16-c2-空壳变量状态)（themeVarsStyle / extraScripts / ogTags / jsonLd / inlineMainCss）
+- [第 17 章 C3 类型化配置值](#17-c3-类型化配置值)（themePackConfig 保留 Boolean/Double/List 类型）
+- [第 18 章 C5 自定义页面机制](#18-c5-自定义页面机制)（非保留 .peb 自动生成独立页面）
+- [第 19 章 C6 partials 与宏](#19-c6-partials-与宏)（partials/ 目录约定与 {% macro %}）
+- [第 20 章 C7 CSS 模板化](#20-c7-css-模板化)（custom.css 支持 Pebble 语法）
+- [第 21 章 C8 array 配置类型](#21-c8-array-配置类型)（List<String> 配置项）
+- [第 22 章 C9 数据扩展](#22-c9-数据扩展)（完整模板变量参考）
+- [第 23 章 R5 JS 引号包裹规范](#23-r5-js-引号包裹规范)（escapeJsStringValue 安全规范）
 
 如有疑问，请参考 `themes/prototypes/` 下的现有主题实现作为完整示例。
